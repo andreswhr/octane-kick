@@ -1,7 +1,7 @@
 // Copied from octane-twitch crates/ot-app/src/player.rs @707dd4c
 //! Live playback for the UI: the stream's own HLS address into the TV's own HLS player (com.webos.media,
 //! the default engine). `play(login)` / `stop()`; `tick()` drains the media service's replies.
-//! Kick changes: no local proxy (Kick's HLS plays as-is, notes/PLAN.md Fase 0). The live address comes from
+//! Kick changes: no local proxy (Kick's HLS plays as-is, internal PLAN.md Fase 0). The live address comes from
 //! `ok_core::livesrc::LiveSource` (resolved on a worker thread, a fresh one on every start or reload) and is
 //! loaded like a video's; ad-break state is gone.
 //! Past broadcasts and clips go straight to the same player (`play_url`: Twitch's VOD playlists carry no ads),

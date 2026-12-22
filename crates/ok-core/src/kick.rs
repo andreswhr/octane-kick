@@ -2,7 +2,7 @@
 //! clips and emotes).
 //!
 //! These are the endpoints kick.com's own pages use. They answer JSON without a session or a client secret
-//! (checked with curl and ureq + rustls on 2026-12-12, notes/PLAN.md «Endpoints web probados hoy»). Kick's
+//! (checked with curl and ureq + rustls on 2026-12-12, internal PLAN.md «Endpoints web probados hoy»). Kick's
 //! official API (`api.kick.com/public`) needs an app token even to read, so a TV app cannot use it.
 //!
 //! Every `*_of` / `parse_*` function is pure and tested against trimmed real answers in `tests/fixtures/kick_*.json`.

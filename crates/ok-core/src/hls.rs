@@ -1,7 +1,7 @@
 // Copied from octane-twitch crates/ot-core/src/hls.rs @707dd4c
 //! HLS master and media playlists (Twitch: fMP4/CMAF with one EXT-X-MAP; Kick: MPEG-TS, no EXT-X-MAP).
 //! Kick changes: Twitch's ad markers (stitched-ad DATERANGE class, non-"live" EXTINF titles) and the signed-in
-//! 1440p merge are gone: Kick's HLS carried no ads when sampled (notes/PLAN.md, Fase 0).
+//! 1440p merge are gone: Kick's HLS carried no ads when sampled (internal PLAN.md, Fase 0).
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Variant {

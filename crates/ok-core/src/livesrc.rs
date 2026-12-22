@@ -1,7 +1,7 @@
 //! The live stream's address for the TV's player, without a local proxy.
 //!
 //! Octane for Twitch served an ad-free playlist from 127.0.0.1 (`server.rs`, `timeline.rs`, `live.rs`). Kick's
-//! HLS plays as-is in `com.webos.media` (tested on the TV on 2026-12-12, notes/PLAN.md), so this only resolves the
+//! HLS plays as-is in `com.webos.media` (tested on the TV on 2026-12-12, internal PLAN.md), so this only resolves the
 //! channel's master on a worker thread, lists its qualities and picks one: the master itself for Auto (the TV's
 //! own ABR), else the best variant not above the height chosen. It keeps the shape of the old `Proxy` the app
 //! used (`switch`, `generation`, `offline`, `error`, `qualities`, `set_max_height`) so the screens port unchanged.

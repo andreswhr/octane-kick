@@ -63,7 +63,7 @@ impl App {
     /// on, as the channel page's box: its gate would have to show in the tile).
     fn fav_preview_want(&self) -> Option<(String, bool)> {
         // (0.1: off, and out of Settings, whatever prefs.json says: on the TV on 2026-12-15 the focused tile's video
-        // was asked but never played; back once it works, see notes/PLAN.md)
+        // was asked but never played; back once it works, see internal PLAN.md)
         if !FAV_PREVIEWS || !self.prefs.favorite_previews || self.prefs.mature_warning || self.hold.menu.is_some() || self.hold.moving.is_some() {
             return None;
         }
