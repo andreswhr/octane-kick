@@ -4,6 +4,19 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.2.0]
+
+- Home and Browse draw much faster on older TVs: from under 30 to about 60 fps on a 2020 LG BX. By @galagus (#3).
+- Leaving the app releases the video; coming back reconnects the live stream, or resumes a video where it was, still
+  paused if it was paused. From Octane for Twitch, by @ryanspice.
+- A broadcast still being recorded whose recording cannot be played now offers Watch Live. From Octane for Twitch, by
+  @ryanspice.
+- Home keeps your place when its rows refresh, a resting Magic Remote no longer takes the focus back, and the Unfollow
+  box works with the pointer. From Octane for Twitch, by @ryanspice.
+- A click while the Magic Remote's cursor is hidden only brings the player's controls back.
+- First step for video on webOS 4, which has no exported window (libAcbAPI): untested in this app, and webOS 3 still
+  cannot start it. From Octane for Twitch, by @ledocteurpeste.
+
 ## [0.1.0]
 
 First release, ported from Octane for Twitch 0.5.0. No sign-in yet.

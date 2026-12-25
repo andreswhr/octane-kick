@@ -37,6 +37,13 @@ pub enum Phase {
     Failed,
 }
 
+#[derive(PartialEq)]
+enum Source {
+    None,
+    Live,
+    Video { url: String, hls: bool },
+}
+
 pub struct Player {
     luna: Luna,
     replies: Receiver<(u64, String)>,
@@ -46,6 +53,9 @@ pub struct Player {
     app_id: String,
     window_id: Option<String>,
     media_id: Option<String>,
+    /// webOS 3/4, where there is no exported window: the picture's plane, and the video data it waits for.
+    plane: Option<crate::legacy_plane::Plane>,
+    video_info: Option<serde_json::Value>,
     load_seq: u32,
     sub_tok: Option<std::ffi::c_ulong>,
     generation: u64,
@@ -62,8 +72,9 @@ pub struct Player {
     pub reloads: u32,
     #[cfg(feature = "debug-log")]
     last_clock_log: Option<Instant>,
-    /// A video or clip (not the live stream): its address, whether HLS, where it starts.
-    vod: Option<(String, bool)>,
+    /// A pending catalog lookup has no source until the app accepts its address and content gate.
+    source: Source,
+    background: bool,
     start_at: f64,
     /// What plays is a list that grows (Kick's DVR): the TV opens it at its live end, so even 0 s is sought.
     pub growing: bool,
@@ -78,8 +89,6 @@ pub struct Player {
     /// A live stream's session is built but the picture waits (Twitch's content gate shows: bolli player.ts
     /// prefetches the session meanwhile); false lets it load.
     pub hold: bool,
-    /// Our name with the TV's power service (unique per start: the TV keeps a gone app's registration).
-    saver_name: String,
 }
 
 impl Player {
@@ -92,6 +101,8 @@ impl Player {
             app_id: app_id.to_string(),
             window_id,
             media_id: None,
+            plane: None,
+            video_info: None,
             load_seq: 0,
             sub_tok: None,
             generation: 0,
@@ -108,7 +119,8 @@ impl Player {
             reloads: 0,
             #[cfg(feature = "debug-log")]
             last_clock_log: None,
-            vod: None,
+            source: Source::None,
+            background: false,
             start_at: 0.0,
             growing: false,
             position: 0.0,
@@ -118,7 +130,6 @@ impl Player {
             error: String::new(),
             silent: false,
             hold: false,
-            saver_name: String::new(),
         }
     }
 
@@ -126,11 +137,10 @@ impl Player {
     /// everything but a playing video (the chat, the overlay) after a few minutes without a key. Before it comes
     /// the TV asks the apps registered with its power service, and one "no" keeps it away; paused, or with no
     /// video, it comes as usual.
-    pub fn keep_screensaver_away(&mut self) {
+    pub fn keep_screensaver_away(&self) {
         // The power service takes it only from the app's own id (Stremio Origin), which SDL's helper library
         // already holds in this process: the request goes through that library.
-        self.saver_name = self.app_id.clone();
-        let p = format!(r#"{{"subscribe":true,"clientName":"{}"}}"#, self.saver_name);
+        let p = format!(r#"{{"subscribe":true,"clientName":"{}"}}"#, self.app_id);
         if let Err(e) = Luna::helper_call(&format!("{POWER}registerScreenSaverRequest"), &p, TAG_SAVER, true) {
             log(&format!("screensaver: {e}"));
         }
@@ -144,8 +154,8 @@ impl Player {
             return;
         };
         // Held while a picture is loaded and not paused (a paused one lets it come, as bolli does).
-        let watching = matches!(self.phase, Phase::Playing | Phase::Loading) && !self.paused && (self.media_id.is_some() || self.phase == Phase::Loading);
-        let p = format!(r#"{{"clientName":"{}","ack":{},"timestamp":{ts}}}"#, self.saver_name, !watching);
+        let watching = !self.background && !self.paused && self.media_id.is_some() && matches!(self.phase, Phase::Playing | Phase::Loading);
+        let p = format!(r#"{{"clientName":"{}","ack":{},"timestamp":{ts}}}"#, self.app_id, !watching);
         log(&format!("screensaver: asked, {}", if watching { "held (a picture runs)" } else { "let through" }));
         if let Err(e) = Luna::helper_call(&format!("{POWER}responseScreenSaverRequest"), &p, TAG_OTHER, false) {
             log(&format!("screensaver: {e}"));
@@ -153,7 +163,7 @@ impl Player {
     }
 
     pub fn is_vod(&self) -> bool {
-        self.vod.is_some()
+        matches!(self.source, Source::Video { .. })
     }
 
     pub fn media_id_present(&self) -> bool {
@@ -179,7 +189,10 @@ impl Player {
     /// A past broadcast (HLS) or a clip (an MP4 file), starting at `start` s.
     pub fn play_url(&mut self, url: &str, hls: bool, start: f64) {
         self.unload();
-        self.vod = Some((url.to_string(), hls));
+        if self.source == Source::Live {
+            self.live.stop();
+        }
+        self.source = Source::Video { url: url.to_string(), hls };
         self.start_at = start;
         self.growing = false;
         self.position = start;
@@ -216,14 +229,19 @@ impl Player {
     }
 
     fn load(&mut self) {
+        if self.background {
+            return;
+        }
         let seq = self.next_seq();
         self.load_sent = Some(Instant::now());
         #[cfg(feature = "debug-log")]
         let hls_flag;
-        let win = self.window_id.as_deref().map(|w| format!(r#","windowId":"{w}""#)).unwrap_or_default();
-        let (uri, hls) = match &self.vod {
-            Some((u, h)) => (u.clone(), *h),
-            None => (self.live.url(), true),
+        let window_id = self.window_id.as_deref().or_else(|| crate::legacy_plane::Plane::available().then_some("window_id_dummy"));
+        let win = window_id.map(|w| format!(r#","windowId":"{w}""#)).unwrap_or_default();
+        let (uri, hls) = match &self.source {
+            Source::Video { url, hls } => (url.clone(), *hls),
+            Source::Live => (self.live.url(), true),
+            Source::None => return,
         };
         #[cfg(feature = "debug-log")]
         {
@@ -266,6 +284,11 @@ impl Player {
 
     /// Jumps to `to` s (videos and clips).
     pub fn seek(&mut self, to: f64) {
+        self.seek_position(to);
+        self.resume();
+    }
+
+    fn seek_position(&mut self, to: f64) {
         let to = if self.duration > 0.0 { to.clamp(0.0, (self.duration - 1.0).max(0.0)) } else { to.max(0.0) };
         self.position = to;
         self.seek_wait = Some(Instant::now());
@@ -274,12 +297,11 @@ impl Player {
         } else {
             self.start_at = to;
         }
-        self.resume();
     }
 
     pub fn play(&mut self, login: &str) {
         self.unload();
-        self.vod = None;
+        self.source = Source::Live;
         self.error.clear();
         self.login = login.to_string();
         self.hold = false;
@@ -295,13 +317,15 @@ impl Player {
         self.phase = Phase::Loading;
         self.first_frame_ms = None;
         self.video.clear();
-        self.generation = self.live.switch(login);
+        if !self.background {
+            self.generation = self.live.switch(login);
+        }
         log(&format!("player: play {login}"));
     }
 
     /// Reloads the live `com.webos.media` pipeline with a freshly resolved address (the master's JWT expires).
     pub fn reload_pipeline(&mut self, why: &str) {
-        if self.vod.is_some() {
+        if self.source != Source::Live || self.background {
             return;
         }
         self.reloads += 1;
@@ -320,14 +344,60 @@ impl Player {
 
     pub fn stop(&mut self) {
         self.unload();
-        if self.vod.take().is_none() {
+        if self.source == Source::Live {
             self.live.stop();
         }
+        self.source = Source::None;
         self.phase = Phase::Idle;
+    }
+
+    pub fn enter_background(&mut self) {
+        if self.background {
+            return;
+        }
+        self.background = true;
+        self.unload();
+        if self.source == Source::Live {
+            self.live.stop();
+        }
+        if matches!(self.phase, Phase::Loading | Phase::Playing) {
+            self.phase = Phase::Loading;
+            self.start_at = self.position;
+            self.load_sent = None;
+            self.first_frame_ms = None;
+            self.seen_time = false;
+            self.last_pos_at = None;
+            self.last_event_at = None;
+            self.live_fatal = None;
+            self.seek_wait = None;
+        }
+    }
+
+    pub fn return_to_foreground(&mut self) {
+        if !self.background {
+            return;
+        }
+        self.drain_replies();
+        self.background = false;
+        if self.phase == Phase::Loading {
+            match self.source {
+                // (a fresh address: the old one's token has its end)
+                Source::Live => self.generation = self.live.switch(&self.login),
+                Source::Video { .. } => self.load(),
+                Source::None => {} // Still waiting for the catalog or content gate.
+            }
+        }
+    }
+
+    /// The video's address is asked again (it expired in the background): Loading until `play_url` brings it.
+    pub fn await_address(&mut self) {
+        self.source = Source::None;
     }
 
     fn unload(&mut self) {
         self.next_seq();
+        self.plane = None;
+        self.video_info = None;
         if let Some(mid) = self.media_id.take() {
             let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
         }
@@ -337,14 +407,21 @@ impl Player {
     }
 
     pub fn tick(&mut self) {
-        if self.vod.is_none() && matches!(self.phase, Phase::Loading | Phase::Playing) && self.live.offline() {
+        if !self.background && self.source == Source::Live {
+            self.tick_live();
+        }
+        self.drain_replies();
+    }
+
+    fn tick_live(&mut self) {
+        if matches!(self.phase, Phase::Loading | Phase::Playing) && self.live.offline() {
             log(&format!("player: stream ended: {}", self.login));
             self.unload();
             self.live.stop();
             self.phase = Phase::Ended;
         }
         // The channel's address could not be resolved: the app tells why.
-        if self.vod.is_none() && self.phase == Phase::Loading && !self.live.offline() {
+        if self.phase == Phase::Loading && !self.live.offline() {
             if let Some(e) = self.live.error() {
                 log(&format!("player: live failed: {e}"));
                 self.error = e;
@@ -355,27 +432,34 @@ impl Player {
             }
         }
         let gen = self.live.generation();
-        if self.vod.is_none() && self.phase == Phase::Loading && !self.hold && gen != self.generation && self.media_id.is_none() {
+        if self.phase == Phase::Loading && !self.hold && gen != self.generation && self.media_id.is_none() {
             self.generation = gen;
             self.load();
         }
+    }
+
+    fn drain_replies(&mut self) {
         while let Ok((tag, payload)) = self.replies.try_recv() {
             match tag {
                 tag if tag & TAG_LOAD_BIT != 0 => {
                     let seq = (tag & TAG_SEQ_MASK) as u32;
                     let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
                     match v["mediaId"].as_str() {
-                        Some(mid) if seq == self.load_seq && self.phase == Phase::Loading && self.media_id.is_none() => {
+                        Some(mid) if !self.background && seq == self.load_seq && self.phase == Phase::Loading && self.media_id.is_none() => {
                             self.media_id = Some(mid.to_string());
                             self.sub_tok = self.luna.call("luna://com.webos.media/subscribe", &format!(r#"{{"mediaId":"{mid}","subscribe":true}}"#), TAG_EVENTS_BIT | seq as u64).ok();
                             let _ = self.luna.call("luna://com.webos.media/notifyForeground", &format!(r#"{{"connectionId":"{mid}"}}"#), TAG_OTHER);
                             if self.silent {
                                 let _ = self.luna.call("luna://com.webos.media/setVolume", &format!(r#"{{"mediaId":"{mid}","volume":0}}"#), TAG_OTHER);
                             }
-                            let _ = self.luna.call("luna://com.webos.media/play", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
-                            if self.vod.is_some() && (self.start_at > 1.0 || self.growing) {
-                                let at = self.start_at;
-                                self.seek(at);
+                            if !self.paused {
+                                self.simple("play");
+                            }
+                            if self.is_vod() && (self.start_at > 0.0 || self.growing) {
+                                self.seek_position(self.start_at);
+                            }
+                            if self.paused {
+                                self.simple("pause");
                             }
                         }
                         Some(mid) => {
@@ -384,7 +468,7 @@ impl Player {
                         }
                         None => {
                             log(&format!("player: load refused: {}", sanitize_luna_log(&payload)));
-                            if seq == self.load_seq && self.phase == Phase::Loading {
+                            if !self.background && seq == self.load_seq && self.phase == Phase::Loading {
                                 self.error = "This video could not be played.".into();
                                 self.phase = Phase::Failed;
                             }
@@ -393,7 +477,7 @@ impl Player {
                 }
                 tag if tag & TAG_EVENTS_BIT != 0 => {
                     let seq = (tag & TAG_SEQ_MASK) as u32;
-                    if seq != self.load_seq {
+                    if self.background || seq != self.load_seq {
                         continue;
                     }
                     let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
@@ -421,11 +505,27 @@ impl Player {
                     }
                     if let Some(vi) = v.get("videoInfo") {
                         self.video = format!("{}x{}@{}", vi["width"], vi["height"], vi["frameRate"]);
+                        if let (Some(plane), Some(mid)) = (&mut self.plane, &self.media_id) {
+                            plane.update(mid, vi);
+                        }
+                        self.video_info = Some(vi.clone());
+                    }
+                    // ACB refuses the loaded state (errorCode 12) until the pipeline itself has loaded.
+                    if v.get("loadCompleted").is_some() && self.window_id.is_none() && self.plane.is_none() {
+                        if let Some(mid) = &self.media_id {
+                            self.plane = crate::legacy_plane::Plane::attach(&self.app_id, mid);
+                            if let (Some(plane), Some(vi)) = (&mut self.plane, &self.video_info) {
+                                plane.update(mid, vi);
+                            }
+                        }
                     }
                     if v.get("playing").is_some() && self.phase == Phase::Loading {
                         self.phase = Phase::Playing;
                         self.first_frame_ms = self.load_sent.map(|t| t.elapsed().as_millis());
                         log(&format!("player: playing after {:?} ms", self.first_frame_ms));
+                    }
+                    if self.paused && self.phase == Phase::Loading && (v.get("loadCompleted").is_some() || v.get("paused").is_some()) {
+                        self.phase = Phase::Playing;
                     }
                     if v.get("bufferingStart").is_some() {
                         self.buffering += 1;
@@ -433,7 +533,7 @@ impl Player {
                     if v.get("error").is_some() {
                         log(&format!("player: event {}", sanitize_luna_log(&payload)));
                     }
-                    if self.vod.is_some() {
+                    if self.is_vod() {
                         if v["returnValue"] == serde_json::Value::Bool(false) && payload.contains("is not running") && self.phase == Phase::Playing {
                             log(&format!("player: video pipeline stopped: {}", sanitize_luna_log(&payload)));
                         }
@@ -473,6 +573,9 @@ impl Player {
                     }
                 }
             }
+        }
+        if let Some(plane) = &mut self.plane {
+            plane.tick();
         }
     }
 }

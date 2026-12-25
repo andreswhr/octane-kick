@@ -236,6 +236,7 @@ enum Act {
     Home,
     SaveSignIn,
     Again,
+    WatchLive,
     Back,
     Reload,
     Unfollow,
@@ -289,6 +290,7 @@ enum Hit {
     Profile(usize),
     Ov(OvBtn),
     Quality(usize),
+    Unfollow(usize),
     Setting(usize),
     /// The player's avatar.
     PlAvatar,
@@ -461,7 +463,6 @@ pub struct App {
     icons: Icons,
     sys_lang: Lang,
     menu_refresh: bool,
-    home_keep: bool,
     ov_drawn: std::cell::Cell<bool>,
     screen: Screen,
     home: Rows,
@@ -573,7 +574,7 @@ pub struct App {
     rw: rewind::Rewind,
     /// Favorites Previews: the past broadcast whose picture moves in its tile.
     fav_pv: Option<String>,
-    failed: Option<(String, Failure)>,
+    failed: Option<(String, Failure, bool)>,
     /// Channels whose mature gate was passed in this run (bolli gate.ts `accepted`).
     gate_ok: std::collections::HashSet<String>,
     seek: SeekTrack,
@@ -624,6 +625,10 @@ pub struct App {
     vod_rec: bool,
     /// Its DVR master while it records (signed: never logged); a rewound live stream plays it (see rewind.rs).
     vod_dvr: String,
+    /// When the address of the video playing came (Kick signs it for an hour).
+    vod_at: Instant,
+    /// The video whose address is asked again was paused, and stays so.
+    renew_paused: bool,
     /// Writing to the chat (SmartTwitchTV's chat input): the text and the keyboard's focus, while open.
     compose: Option<(String, (usize, usize))>,
     /// Test hook: a line posted once the chat may post (launch parameter "say").
@@ -671,7 +676,6 @@ impl App {
             icons: Icons::default(),
             sys_lang: Lang::En,
             menu_refresh: false,
-            home_keep: false,
             ov_drawn: std::cell::Cell::new(false),
             screen: Screen::Home,
             home: Rows::default(),
@@ -788,6 +792,8 @@ impl App {
             vod_master: String::new(),
             vod_rec: false,
             vod_dvr: String::new(),
+            vod_at: Instant::now(),
+            renew_paused: false,
             compose: None,
             say: None,
             hits: std::cell::RefCell::new(Vec::new()),
@@ -863,11 +869,7 @@ impl App {
             Msg::Update(r) => self.on_update(r),
             Msg::Home(rows) => {
                 self.list_answered();
-                if std::mem::take(&mut self.home_keep) {
-                    self.home.keep(rows);
-                } else {
-                    self.home.set(rows);
-                }
+                self.home.keep(rows);
                 self.loading = false;
                 self.error = None;
             }
@@ -916,12 +918,17 @@ impl App {
                     p.ready = Some((url.clone(), hls));
                 }
                 if self.playing.as_ref().is_some_and(|c| c.id == id) {
+                    self.vod_at = Instant::now();
                     self.play_ready = Some((id, url, hls));
                 }
             }
             Msg::Gate(id, g) => self.gate_answer = Some((id, g)),
             Msg::LiveInfo(login, u) => self.rw.answer = Some((login, u)),
-            Msg::Failed(id, f) => self.failed = Some((id, f)),
+            Msg::Failed(id, f, watch_live) => {
+                if self.playing.as_ref().is_some_and(|c| c.id == id && matches!(c.kind, Kind::Video | Kind::Clip)) {
+                    self.failed = Some((id, f, watch_live));
+                }
+            }
             Msg::Recording(id, on, dvr) => {
                 if on {
                     crate::log(&format!("player: the broadcast still records: served with an end{}", if dvr.is_empty() { "" } else { ", and a DVR list" }));
@@ -1050,14 +1057,18 @@ impl App {
                 self.error = Some(e);
                 self.loading = false;
                 self.searching = false;
-                self.home_keep = false;
             }
         }
     }
 
     fn show_prompt(&mut self, title: &str, line: &str, buttons: Vec<(String, Act)>) {
         let lines = if line.is_empty() { Vec::new() } else { vec![(line.to_string(), false)] };
-        self.prompt = Prompt { title: title.into(), lines, buttons, focus: 0, no_art: false };
+        self.enter_prompt(Prompt { title: title.into(), lines, buttons, focus: 0, no_art: false });
+    }
+
+    fn enter_prompt(&mut self, prompt: Prompt) {
+        self.close_chat_input();
+        self.prompt = prompt;
         self.screen = Screen::Ended;
     }
 
@@ -1092,6 +1103,15 @@ impl App {
             Act::SaveSignIn => {
                 self.screen = Screen::Home;
                 self.save_sign_in();
+            }
+            Act::WatchLive => {
+                if let Some(c) = self.playing.as_ref().filter(|c| c.kind == Kind::Video && !c.login.is_empty()) {
+                    let card = Card { kind: Kind::Stream, id: c.login.clone(), login: c.login.clone(), title: c.title.clone(), ..Default::default() };
+                    self.play_live(&card.id, player, catalog);
+                    self.playing = Some(card);
+                    self.screen = Screen::Player;
+                    self.start_overlay();
+                }
             }
             Act::Again | Act::Reload => {
                 if let Some(mut c) = self.playing.clone() {
@@ -1162,7 +1182,6 @@ impl App {
             return;
         }
         self.loading = true;
-        self.home_keep = true;
         catalog.ask(Ask::Home);
     }
 
@@ -1171,7 +1190,6 @@ impl App {
         self.menu = i;
         self.in_menu = false;
         self.menu_refresh = false;
-        self.home_keep = false;
         self.orbs.push(if i >= prev { OrbPush::TabRight } else { OrbPush::TabLeft }, 0.85);
         let menu = self.menu_items();
         if i == menu.len() {
@@ -1226,7 +1244,7 @@ impl App {
     }
 
     /// Shows the player's overlay for five more seconds.
-    pub(super) fn show_overlay(&mut self) {
+    pub fn show_overlay(&mut self) {
         self.overlay_until = Instant::now() + Duration::from_secs(5);
     }
 
@@ -1243,6 +1261,38 @@ impl App {
 
     pub(crate) fn toast(&mut self, s: &str) {
         self.toast = Some(Toast { text: s.to_string(), until: Instant::now() + Duration::from_secs(4) });
+    }
+
+    pub fn enter_background(&mut self, player: &Player) {
+        self.clear_held_key();
+        self.stalls.wd.reset_for_channel();
+        if let Some(chat) = &self.chat {
+            chat.set_position(player.position, false);
+        }
+        if self.playing.is_some() && player.phase == Phase::Playing {
+            self.keep_position(player);
+        }
+    }
+
+    /// Back in front, before the player loads again: a past broadcast away for long asks for a fresh address, as the
+    /// old one's signature ends, and goes on from the same place.
+    pub fn return_to_foreground(&mut self, player: &mut Player, catalog: &Catalog) {
+        if !player.is_vod() || player.phase != Phase::Loading || self.vod_at.elapsed() < player::VOD_URL_KEEP {
+            return;
+        }
+        let Some(id) = self.playing.as_ref().filter(|c| c.kind == Kind::Video).map(|c| c.id.clone()) else { return };
+        crate::log(&format!("player: video {id}: its address is old, asked again"));
+        self.rw.start_at = Some(player.position);
+        self.renew_paused = player.paused;
+        player.await_address();
+        catalog.ask(Ask::PlayVideo(id, None));
+    }
+
+    /// A live chat worker may still be receiving lines. Keep its bounded history up to date.
+    pub fn drain_background_chat(&mut self) {
+        if let Some(chat) = &mut self.chat {
+            chat.tick();
+        }
     }
 
     /// The clear colour: the player screen lets the video plane show through.

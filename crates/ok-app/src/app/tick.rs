@@ -65,34 +65,12 @@ impl App {
             self.decide_gate(id, g, player);
         }
         // Kept while the gate shows: it is told once the gate is passed (no address follows a failure).
-        if let Some((id, f)) = self.failed.take_if(|_| !matches!(self.gating, Gating::Shown(_))) {
+        if let Some((id, f, watch_live)) = self.failed.take_if(|_| self.gating == Gating::Open) {
             if self.playing.as_ref().is_some_and(|c| c.id == id) && (matches!(self.screen, Screen::Player | Screen::Ended) || self.pip.is_some()) {
-                self.show_failure(f, player);
+                self.show_failure(f, watch_live, player);
             }
         }
-        if let Some((_, url, hls)) = self.play_ready.take_if(|_| self.gating == Gating::Open) {
-            if url.is_empty() {
-                player.fail("An error occurred while playing this content");
-            } else if let Some(c) = &self.playing {
-                // bolli resume.ts: the place kept on the TV, else Twitch's, unless it is at the end.
-                let mut at = if c.kind == Kind::Video { vodplay::start_of(&self.resume, &c.id, c.position) as f64 } else { 0.0 };
-                if c.length > 0 && at + vodplay::RESUME_END_S >= c.length as f64 {
-                    at = 0.0;
-                }
-                // (a live stream rewound: its recording from just behind live)
-                if let Some(a) = self.rw.start_at.take() {
-                    at = a;
-                }
-                let url = if c.kind == Kind::Video && hls {
-                    self.vod_master = url.clone();
-                    self.vod_url(player)
-                } else {
-                    url
-                };
-                player.play_url(&url, hls, at);
-                player.growing = !self.vod_dvr.is_empty() && url == self.vod_dvr;
-            }
-        }
+        self.start_ready_video(player);
         if !self.started {
             self.started = true;
             // Settings' Start Page and Remembered Quality (bolli start-page.ts, session.ts).
@@ -115,6 +93,37 @@ impl App {
             if let Some(notes) = self.upd.pending.take() {
                 self.open_news(notes);
             }
+        }
+    }
+
+    fn start_ready_video(&mut self, player: &mut Player) {
+        let Some((id, url, hls)) = self.play_ready.take_if(|_| self.gating == Gating::Open) else { return };
+        // (Kick's clips are HLS too: the card says which it is)
+        let Some(c) = self.playing.as_ref().filter(|c| c.id == id && matches!(c.kind, Kind::Video | Kind::Clip)) else { return };
+        let video = c.kind == Kind::Video;
+        if url.is_empty() {
+            player.fail("An error occurred while playing this content");
+            return;
+        }
+        // bolli resume.ts: the place kept on the TV, else Twitch's, unless it is at the end.
+        let mut at = if video { vodplay::start_of(&self.resume, &c.id, c.position) as f64 } else { 0.0 };
+        if c.length > 0 && at + vodplay::RESUME_END_S >= c.length as f64 {
+            at = 0.0;
+        }
+        // (a live stream rewound: its recording from just behind live)
+        if let Some(a) = self.rw.start_at.take() {
+            at = a;
+        }
+        let url = if video && hls {
+            self.vod_master = url;
+            self.vod_url(player)
+        } else {
+            url
+        };
+        player.play_url(&url, hls, at);
+        player.growing = !self.vod_dvr.is_empty() && url == self.vod_dvr;
+        if std::mem::take(&mut self.renew_paused) {
+            player.pause();
         }
     }
 
@@ -221,7 +230,7 @@ impl App {
             self.kept_at = Instant::now();
             self.keep_position(player);
         }
-        if (player.paused || self.compose.is_some()) && self.pip.is_none() {
+        if (player.paused || self.compose.is_some() || self.unf_box.is_some()) && self.pip.is_none() {
             self.show_overlay();
         }
         if Instant::now() >= self.overlay_until {
@@ -254,7 +263,7 @@ impl App {
                 // Live: why usher refused the channel (Subscribers Only…); a video's or clip's own failure comes from
                 // the worker (Msg::Failed) and replaces this one.
                 let f = if vod { Failure::Stream } else { gate::classify_error(&anyhow::anyhow!("{}", player.error), false) };
-                self.show_failure(f, player);
+                self.show_failure(f, false, player);
             }
             _ => {}
         }

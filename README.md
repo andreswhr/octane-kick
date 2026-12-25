@@ -17,7 +17,7 @@ interface, ported to Kick.
 
 > Unofficial project. Not affiliated with, endorsed by, or sponsored by Kick or LG.
 
-**Latest release: [v0.1.0](https://github.com/andreswhr/octane-kick/releases/tag/v0.1.0)** · [All releases](https://github.com/andreswhr/octane-kick/releases) · [Changelog](CHANGELOG.md)
+**Latest release: [v0.2.0](https://github.com/andreswhr/octane-kick/releases/tag/v0.2.0)** · [All releases](https://github.com/andreswhr/octane-kick/releases) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -75,14 +75,14 @@ Updates then show up in the Homebrew Channel, and in the app's **Settings › Up
 
 ### From the `.ipk`
 
-1. Download `io.github.andreswhr.octane.kick_0.1.0_arm.ipk` from the
-   [v0.1.0 release](https://github.com/andreswhr/octane-kick/releases/tag/v0.1.0).
+1. Download `io.github.andreswhr.octane.kick_0.2.0_arm.ipk` from the
+   [v0.2.0 release](https://github.com/andreswhr/octane-kick/releases/tag/v0.2.0).
 2. Install it with one of these:
    - **webOS Homebrew Channel** or **webOS Dev Manager**: install the `.ipk` directly on a rooted or Developer Mode TV.
    - **LG webOS CLI** (`ares-*`, TV in Developer Mode): register the TV once with `ares-setup-device`, check it with
      `ares-device --device-list`, then:
      ```sh
-     ares-install --device <your-tv> io.github.andreswhr.octane.kick_0.1.0_arm.ipk
+     ares-install --device <your-tv> io.github.andreswhr.octane.kick_0.2.0_arm.ipk
      ```
 3. Open **Octane for Kick** from the TV's launcher.
 
@@ -91,15 +91,15 @@ asking. Otherwise, install the new `.ipk` over the old one.
 
 ## Setup
 
-There is nothing to sign in to: in 0.1 the app works without a Kick account, so there is no Following list and chat is
+There is nothing to sign in to: the app works without a Kick account, so there is no Following list and chat is
 read-only. Everything else is in **Settings** (the gear pill in the top bar): start page, accent color, language,
 button style, watch history, mature content warning, remembered quality, Picture-in-Picture on Back, Favorites rows and
 Live Chat. Settings, favorites and history are stored only on the TV.
 
 ## Compatibility
 
-Tested only on **webOS 10.3** (LG C5). Earlier webOS versions should be close; reports from other models are very
-welcome.
+Tested by us only on **webOS 10.3** (LG C5). A contributor runs it on webOS 5.6 (LG BX, 2020). webOS 6 to 9 should be
+close; webOS 4 may show no picture, and webOS 3 cannot start it. Reports from other models are very welcome.
 
 ## Privacy
 
@@ -180,6 +180,10 @@ Runtime status and logs are written on the TV to `/tmp/octane-kick/status.json` 
 ## License and credits
 
 Licensed under **GPL-3.0-only**; see [LICENSE](LICENSE).
+
+Code contributions by [@galagus](https://github.com/galagus) (faster drawing on older TVs) and, through Octane for
+Twitch, [@ryanspice](https://github.com/ryanspice) (returning from the background, navigation, playback fixes) and
+[@ledocteurpeste](https://github.com/ledocteurpeste) (first step for webOS 4 video).
 
 Credits and references:
 
