@@ -23,6 +23,7 @@ pub mod http;
 pub mod i18n;
 pub mod kick;
 pub mod livesrc;
+pub mod pointer;
 pub mod prefs;
 pub mod profile;
 pub mod screensaver;

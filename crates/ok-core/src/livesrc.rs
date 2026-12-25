@@ -64,7 +64,7 @@ impl LiveSource {
         let (state, agent, resolve, login) = (self.state.clone(), self.agent.clone(), self.resolve.clone(), login.to_string());
         std::thread::spawn(move || {
             let got = resolve(&agent, &login).and_then(|m| match m {
-                Some(m) => http::get_text(&agent, &m).map(|text| Some((hls::parse_master(&text, &m), m))),
+                Some(m) => http::get_hls(&agent, &m).map(|text| Some((hls::parse_master(&text, &m), m))),
                 None => Ok(None),
             });
             let mut g = state.lock().unwrap();

@@ -186,7 +186,7 @@ impl App {
         self.playing_kind_live = false;
         // (the live stream passed the gate: its recording plays without asking again, as bolli's)
         self.gating = Gating::Open;
-        catalog.ask(Ask::PlayVideo(card.id.clone()));
+        catalog.ask(Ask::PlayVideo(card.id.clone(), None));
         self.seek = SeekTrack::new(recorded);
         self.muted.clear();
         self.in_muted = false;
@@ -217,6 +217,7 @@ impl App {
         self.seek = SeekTrack::new(0.0);
         self.seek_at = None;
         self.play_ready = None;
+        self.renew_paused = false;
         self.playing_kind_live = true;
         // (noted once, as the channel)
         self.noted = Some(live.id.clone());

@@ -110,7 +110,8 @@ pub enum Msg {
     /// Twitch's content gate for what is about to play (its id); None when it could not be asked (it plays).
     Gate(String, Option<ok_core::gate::GateInfo>),
     /// A video or clip that cannot play, and why (bolli session.ts `classify`).
-    Failed(String, ok_core::gate::Failure),
+    /// The video refused playback, with an optional live alternative for the same recording.
+    Failed(String, ok_core::gate::Failure, bool),
     Error(String),
     /// A screen's list could not be had (bolli pager.ts): refused (Twitch answered no) or not (no answer: the
     /// network, Twitch's servers), which is asked again later.
@@ -181,7 +182,7 @@ fn ahead_key(a: &Ask) -> Option<String> {
     Some(match a {
         Ask::Channel(l) => format!("c:{l}"),
         Ask::ChannelRows(l) => format!("r:{l}"),
-        Ask::PlayVideo(id) => format!("v:{id}"),
+        Ask::PlayVideo(id, _) => format!("v:{id}"),
         Ask::PlayClip(s) => format!("k:{s}"),
         Ask::Category(n) => format!("g:{n}"),
         _ => return None,
@@ -205,8 +206,9 @@ pub enum Ask {
     Channel(String),
     ChannelRows(String),
     Following(u64),
-    /// The playback address of a video (id) or a clip (slug).
-    PlayVideo(String),
+    /// The playback address of a video. A foreground request also supplies the channel login.
+    PlayVideo(String, Option<String>),
+    /// The playback address of a clip (slug).
     PlayClip(String),
     /// Twitch's content gate before a playback (bolli player.ts: decided before anything of it plays).
     /// What is about to play (a channel's slug, a video's uuid, a clip's id) and its channel's slug.
@@ -440,7 +442,7 @@ impl Catalog {
                         Ask::Following(session) => following().map(|rows| Msg::Following(session, rows)),
                         Ask::LiveInfo(login) => Ok(Msg::LiveInfo(login.clone(), ok_core::vod::live_info(&agent, &login).ok())),
                         // A failure says why, never the URL: it is signed.
-                        Ask::PlayVideo(id) => match ok_core::vodplay::vod_master(&agent, &id) {
+                        Ask::PlayVideo(id, login) => match ok_core::vodplay::vod_master(&agent, &id) {
                             Ok(m) => {
                                 // Its qualities first: the player starts at the one chosen.
                                 let vs = ok_core::hls::parse_master(&m.text, &m.url).into_iter().filter(|v| v.height > 0).map(|v| (v.name, v.height, v.uri)).collect();
@@ -453,7 +455,8 @@ impl Catalog {
                             }
                             Err((e, f)) => {
                                 crate::log(&format!("catalog: video {id}: {f:?}: {e:#}"));
-                                Ok(Msg::Failed(id, f))
+                                let watch_live = login.as_deref().is_some_and(|login| current_recording_unavailable(&agent, login, &id, f));
+                                Ok(Msg::Failed(id, f, watch_live))
                             }
                         },
                         // A clip: its HLS master on clips.kick.com, and its past broadcast (Watch Full Video).
@@ -465,11 +468,11 @@ impl Catalog {
                                 Ok(Msg::Play(slug, c.clip_url, true))
                             }
                             // (gone)
-                            Ok(None) => Ok(Msg::Failed(slug, ok_core::gate::Failure::Offline)),
+                            Ok(None) => Ok(Msg::Failed(slug, ok_core::gate::Failure::Offline, false)),
                             Err(e) => {
                                 crate::log(&format!("catalog: clip {slug}: {e:#}"));
                                 let f = ok_core::gate::classify_error(&e, false);
-                                Ok(Msg::Failed(slug, f))
+                                Ok(Msg::Failed(slug, f, false))
                             }
                         },
                         // Kick's `is_mature`; not known (the network): no answer, so it plays.
@@ -720,4 +723,15 @@ fn channel_rows(agent: &Agent, login: &str) -> anyhow::Result<Msg> {
 /// Following (bolli account/following.ts): Kick's followed channels need a sign-in, which is not written yet.
 fn following() -> anyhow::Result<Vec<Row>> {
     anyhow::bail!("Following is not available on Kick yet")
+}
+
+/// The video refused is the recording of what the channel streams now: Watch Live can stand in for it.
+fn current_recording_unavailable(agent: &ok_core::http::Agent, login: &str, id: &str, failure: ok_core::gate::Failure) -> bool {
+    use ok_core::gate::Failure;
+    if login.is_empty() || !matches!(failure, Failure::Offline | Failure::Forbidden | Failure::SubOnly | Failure::Stream) {
+        return false;
+    }
+    ok_core::vod::live_info(agent, login).ok().flatten()
+        .and_then(|live| live.archive)
+        .is_some_and(|archive| archive.id == id)
 }

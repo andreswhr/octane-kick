@@ -50,7 +50,7 @@ pub fn vod_master(agent: &Agent, uuid: &str) -> Result<VodMaster, (anyhow::Error
         let f = classify_error(&e, false);
         (e, f)
     })?;
-    let text = http::get_text(agent, &p.vod).map_err(|e| {
+    let text = http::get_hls(agent, &p.vod).map_err(|e| {
         let f = classify_error(&e, false);
         (e, f)
     })?;
