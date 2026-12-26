@@ -131,10 +131,11 @@ sh android/build.sh                         # debug APK
 OCTANE_KEYSTORE=/path/to/release.jks OCTANE_KEYSTORE_PASS=... OCTANE_KEY_ALIAS=... OCTANE_KEY_PASS=... RELEASE=1 sh android/build.sh
 ```
 
-The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk` or `release/app-release.apk`. The release
-keystore is not in the repository: to distribute your own build, sign it with your own key (without `OCTANE_KEYSTORE`
-the release APK is unsigned). Android does not install a build over one signed with a different key, so uninstall the
-released app first.
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk` or `release/app-release.apk`. Official
+releases are built and signed automatically in GitHub Actions (`.github/workflows/android-release.yml`) using
+repository secrets; the release keystore is not in the repository. To distribute your own build, sign it manually with
+your own key as shown above (without `OCTANE_KEYSTORE` the release APK is unsigned). Android does not install a build
+over one signed with a different key, so uninstall the released app first.
 
 ## Setup
 

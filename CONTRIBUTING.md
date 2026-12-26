@@ -89,7 +89,9 @@ TV_HOST=<ssh-host> sh tools/tv/deploy.sh '{}'
 TV_HOST=<ssh-host> sh tools/tv/deploy.sh '{"channel":"<slug>","mute":true}'
 ```
 
-The README lists more launch parameters. CI runs the core tests and builds the `.ipk` on every pull request.
+The README lists more launch parameters. CI runs the core tests, checks `ok-android` and `ok-webos`, and builds the
+`.ipk` on every pull request; official release APKs are built and signed in CI (`.github/workflows/android-release.yml`)
+from repository secrets, while local builds can be signed manually as described in the README.
 
 ### Code guidelines
 

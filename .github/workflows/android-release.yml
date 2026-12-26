@@ -1,0 +1,83 @@
+name: Android Release
+
+# Builds and signs the Android TV APK on release creation (or manually via workflow_dispatch).
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi
+
+      - uses: taiki-e/install-action@cargo-ndk
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.3"
+
+      - name: Ensure Android SDK 36 and NDK 29
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || SDKMGR=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -1)
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+
+      - name: Build and sign release APK
+        shell: bash
+        env:
+          OCTANE_KEYSTORE_B64: ${{ secrets.OCTANE_KEYSTORE_B64 }}
+          OCTANE_KEYSTORE_PASS: ${{ secrets.OCTANE_KEYSTORE_PASS }}
+          OCTANE_KEY_ALIAS_SECRET: ${{ secrets.OCTANE_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OCTANE_KEYSTORE_B64" ] || [ -z "$OCTANE_KEYSTORE_PASS" ]; then
+            echo "Missing OCTANE_KEYSTORE_B64 or OCTANE_KEYSTORE_PASS repository secrets" >&2
+            exit 1
+          fi
+          KS="$RUNNER_TEMP/octane-kick-release.jks"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$OCTANE_KEYSTORE_B64" | base64 -d > "$KS"
+          chmod 600 "$KS"
+          export OCTANE_KEYSTORE="$KS"
+          export OCTANE_KEY_ALIAS="${OCTANE_KEY_ALIAS_SECRET:-octane}"
+          export OCTANE_KEY_PASS="$OCTANE_KEYSTORE_PASS"
+          RELEASE=1 sh android/build.sh
+
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          apk="io.github.andreswhr.octane.kick_${ver}_armeabi-v7a.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          echo "APK_FILE=$apk" >> "$GITHUB_ENV"
+
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+
+      - name: Upload APK to GitHub Release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "$APK_FILE" --clobber
+
+      - name: Upload APK artifact (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: ${{ env.APK_FILE }}
