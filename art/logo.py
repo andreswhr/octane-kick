@@ -2,7 +2,7 @@
 White becomes transparent (alpha = darkness, so the rounded corners stay smooth); the webOS icons are
 full-bleed squares like Octane for Twitch's (art/logo.py there). Run: python art/logo.py (needs Pillow)."""
 import os
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 # The artwork's green (~#00FE00) darkened slightly so it is clearly not Kick's brand green (#53FC18):
 # every channel scaled by the same factor keeps the hue and saturation and lowers the lightness by 13 %.
@@ -45,4 +45,30 @@ full = Image.new("RGBA", sq.size, (0, 0, 0, 255))
 full.alpha_composite(sq)
 for size, name in ((80, "icon.png"), (130, "largeIcon.png")):
     full.resize((size, size), Image.LANCZOS).save(os.path.join(here, name))
+
+# Android TV / Google TV launcher icons (mipmaps, API 26+ adaptive foreground, Leanback banner).
+res = os.path.join(here, "..", "android", "app", "src", "main", "res")
+for density, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+    d = os.path.join(res, f"mipmap-{density}")
+    os.makedirs(d, exist_ok=True)
+    rounded.resize((px, px), Image.LANCZOS).save(os.path.join(d, "ic_launcher.png"))
+
+# Adaptive icon foreground (432x432): the mark stays inside the 66/108 dp safe circle (264 px).
+os.makedirs(os.path.join(res, "drawable"), exist_ok=True)
+fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+mark_fg = sq.resize((240, 240), Image.LANCZOS)
+fg.alpha_composite(mark_fg, ((432 - 240) // 2, (432 - 240) // 2))
+fg.save(os.path.join(res, "drawable", "ic_launcher_foreground.png"))
+
+# Leanback TV banner (320x180): black background, mark on the left, "Octane" / "for Kick" in Inter.
+banner = Image.new("RGBA", (320, 180), (0, 0, 0, 255))
+mark_bn = sq.resize((104, 104), Image.LANCZOS)
+banner.alpha_composite(mark_bn, (28, (180 - 104) // 2))
+font_path = os.path.join(here, "..", "crates", "ok-webos", "pkg", "inter.ttf")
+draw = ImageDraw.Draw(banner)
+f_title = ImageFont.truetype(font_path, 38)
+f_sub = ImageFont.truetype(font_path, 22)
+draw.text((148, 52), "Octane", font=f_title, fill=(255, 255, 255, 255))
+draw.text((150, 98), "for Kick", font=f_sub, fill=(185, 190, 200, 255))
+banner.save(os.path.join(res, "drawable", "banner.png"))
 print("box", box, "->", side, "px square")
