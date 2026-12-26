@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/ui/glass.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/ui/glass.rs @707dd4c, updated from @e7d80d9
 //! Liquid Glass & frosted glass rendering primitives, ported from Stremio Origin
 //! (`src/ui/glass.c` and `src/core/app.c`, GPL-3.0).
 //!
@@ -42,6 +42,22 @@ impl GlassBackdrop {
         } else {
             0
         }
+    }
+
+    pub fn discard_gl(&mut self) {
+        if let Some(t) = self.down.take() {
+            t.discard_without_delete();
+        }
+        if let Some(t) = self.blur_a.take() {
+            t.discard_without_delete();
+        }
+        if let Some(t) = self.blur_b.take() {
+            t.discard_without_delete();
+        }
+        self.last_tex = 0;
+        self.ready = false;
+        self.broken = false;
+        self.last_bake_t = -10.0;
     }
 
     /// Re-bakes the small blurred glass backdrop when the hero image or accent changes (or every

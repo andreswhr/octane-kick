@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/app/player.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/app/player.rs @707dd4c, updated from @e7d80d9
 //! Playing: opening what a card stands for, the gate and failures, the overlay's focus and buttons (Follow, options,
 //! quality, chat), the options page's keys, where the picture goes beside the chat.
 
@@ -135,8 +135,6 @@ impl App {
             }
             if open {
                 self.compose = Some((text, kb));
-            } else {
-                unsafe { crate::ffi::SDL_StopTextInput() };
             }
             self.show_overlay();
             return;
@@ -462,9 +460,9 @@ impl App {
         Rect::new((v.x + (v.w - w) / 2.0).round(), (v.y + (v.h - h) / 2.0).round(), w.round(), h.round())
     }
 
-    pub(super) fn place_video(&self) {
+    pub(super) fn place_video(&self, p: &mut dyn Platform) {
         let v = self.video_rect();
-        crate::plane::set(v.x as i32, v.y as i32, v.w as i32, v.h as i32);
+        p.place_video(v.x as i32, v.y as i32, v.w as i32, v.h as i32);
     }
 
     /// The gate's answer for what plays: it plays, or Twitch's gate shows (bolli player.ts decideGate, gateModel).
@@ -587,7 +585,6 @@ impl App {
         if self.menu > menu_len {
             self.menu = menu_len;
         }
-        crate::plane::full();
         if let Some(msg) = toast {
             self.toast(msg);
         }
@@ -596,7 +593,7 @@ impl App {
     /// The Back key's way out of a player: into the mini-player when Settings' PiP on Back is on (and this TV has the
     /// video plane), else out of it.
     pub(super) fn back_out(&mut self, player: &mut Player) {
-        if self.prefs.pip_on_back && crate::plane::available() && self.playing.is_some() && self.gating == Gating::Open {
+        if self.prefs.pip_on_back && self.caps.movable_video && self.playing.is_some() && self.gating == Gating::Open {
             self.enter_pip();
         } else {
             self.leave_player(player);
@@ -604,9 +601,7 @@ impl App {
     }
 
     pub(super) fn close_chat_input(&mut self) {
-        if self.compose.take().is_some() {
-            unsafe { crate::ffi::SDL_StopTextInput() };
-        }
+        self.compose = None;
     }
 
     pub(super) fn leave_player(&mut self, player: &mut Player) {

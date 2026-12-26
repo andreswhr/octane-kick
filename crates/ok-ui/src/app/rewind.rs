@@ -245,7 +245,8 @@ impl App {
             self.rw.went_on = player.duration;
             crate::log(&format!("rewind: the recording goes on from {:.0} s", player.duration));
             let url = self.vod_url(player);
-            player.play_url(&url, true, player.duration);
+            let growing = !self.vod_dvr.is_empty() && url == self.vod_dvr;
+            player.play_url(&url, true, player.duration, growing);
             return true;
         }
         if self.rw.behind.is_some() {

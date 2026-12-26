@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/app/settings.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/app/settings.rs @707dd4c, updated from @e7d80d9
 //! Settings (bolli account/settings.ts): its rows' keys, texts and page, signing in and out.
 
 use super::*;
@@ -75,7 +75,7 @@ impl App {
             Set::Mature if flip => self.prefs.mature_warning = !self.prefs.mature_warning,
             Set::StartDim if flip => self.prefs.start_dim = !self.prefs.start_dim,
             Set::KeepPreview if flip => self.prefs.keep_preview = !self.prefs.keep_preview,
-            Set::PipOnBack if flip && crate::plane::available() => self.prefs.pip_on_back = !self.prefs.pip_on_back,
+            Set::PipOnBack if flip && self.caps.movable_video => self.prefs.pip_on_back = !self.prefs.pip_on_back,
             Set::Chat if k == Key::Ok => {
                 self.chatset_back = Screen::Settings;
                 self.chatset = Some(crate::chatset::ChatSettings::open());
@@ -201,7 +201,7 @@ impl App {
                 tr("On a channel's page, the header covers its live preview while you browse its videos.").into()
             }),
             Set::PipOnBack => {
-                if !crate::plane::available() {
+                if !self.caps.movable_video {
                     (tr("PiP on Back"), tr("Off").into(), tr("This TV has no Picture-in-Picture (it needs webOS 5 or later).").into())
                 } else if self.prefs.pip_on_back {
                     (tr("PiP on Back"), tr("On").into(), tr("Back in a player shrinks it into the mini-player; Go Back on screen still leaves it.").into())
@@ -246,7 +246,11 @@ impl App {
                 } else {
                     env!("CARGO_PKG_VERSION").into()
                 },
-                tr("Octane for Kick, a native Kick client for LG TVs. OK shows what's new.").into(),
+                if self.caps.self_update {
+                    tr("Octane for Kick, a native Kick client for LG TVs. OK shows what's new.").into()
+                } else {
+                    tr("Octane for Kick, a native Kick client for TV. OK shows what's new.").into()
+                },
             ),
         }
     }

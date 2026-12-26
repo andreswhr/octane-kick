@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # The Homebrew Channel listing's one-line description.
 DESCRIPTION = "Native Kick client for LG webOS TVs"
-PKG = ROOT / "crates" / "ok-app" / "pkg"
+PKG = ROOT / "crates" / "ok-webos" / "pkg"
 
 
 def dt_needed(path):
@@ -129,7 +129,7 @@ def manifest(info, ipk_name, ipk, installed_size):
         "type": info["type"],
         "title": info["title"],
         "appDescription": DESCRIPTION,
-        "iconUri": f"{raw}/{tag}/crates/ok-app/pkg/largeIcon.png",
+        "iconUri": f"{raw}/{tag}/crates/ok-webos/pkg/largeIcon.png",
         "sourceUrl": repo,
         "rootRequired": False,
         "ipkUrl": f"{repo}/releases/download/{tag}/{ipk_name}",

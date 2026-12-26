@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/app/mod.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/app/mod.rs @707dd4c, updated from @e7d80d9
 //! The screens. Behaviour from bolli-twitch (Twitch's TV app); visual craft ported from Stremio
 //! Origin (`src/ui/glass.c`, `palette.c`, `orbs.c`, `src/core/app.c`, GPL-3.0):
 //! - Floating refractive Liquid Glass top navigation capsule with elastic sliding accent pill & clock
@@ -9,6 +9,7 @@
 use crate::catalog::{self, Ask, Card, Catalog, Kind, Msg, Row};
 use crate::chat::{ChatPanel, Look};
 use crate::chatlayout::Rect;
+use crate::platform::{Caps, Installer, Platform};
 use crate::prefs::{ButtonStyle, Language, Prefs, QualityPref, StartPage};
 use crate::player::{Phase, Player};
 use crate::signin::{self, SignIn};
@@ -461,6 +462,7 @@ pub struct App {
     /// The Octane mark in the menu's brand pill (made on first draw, once GL is up).
     logo: Option<crate::ui::gfx::Texture>,
     icons: Icons,
+    caps: Caps,
     sys_lang: Lang,
     menu_refresh: bool,
     ov_drawn: std::cell::Cell<bool>,
@@ -666,7 +668,15 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(catalog: &Catalog, data_dir: &std::path::Path, account: Option<String>, auth_token: Option<String>) -> App {
+    pub fn discard_gl(&mut self) {
+        if let Some(t) = self.logo.take() {
+            t.discard_without_delete();
+        }
+        self.icons.discard_gl();
+        self.glass_bg.discard_gl();
+    }
+
+    pub fn new(catalog: &Catalog, data_dir: &std::path::Path, account: Option<String>, auth_token: Option<String>, caps: Caps) -> App {
         catalog.ask(Ask::Home);
         let prefs = Prefs::load(data_dir);
         let chat_on = prefs.chat_shown;
@@ -674,6 +684,7 @@ impl App {
         App {
             logo: None,
             icons: Icons::default(),
+            caps,
             sys_lang: Lang::En,
             menu_refresh: false,
             ov_drawn: std::cell::Cell::new(false),
@@ -1174,6 +1185,7 @@ impl App {
             if text.chars().count() < 500 {
                 text.push_str(s);
             }
+            self.show_overlay();
         }
     }
 

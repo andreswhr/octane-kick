@@ -1,35 +1,12 @@
-// Copied from octane-twitch crates/ot-app/src/ui/text.rs @707dd4c
-//! Text through the TV's own SDL2_ttf (as plx-native / ytnative): each (string, size, weight) is rendered once
-//! into an alpha texture and kept; screens draw it tinted with `Gfx::alpha_tex`. Font: Inter (Stremio Origin's).
-//! What Inter has no glyph for (Japanese, Chinese, Korean in chat and titles) is drawn with the TV's own
-//! fallback font (DroidSansFallback, on every webOS) in runs, joined on one baseline.
-#![allow(non_snake_case)]
+// Copied from octane-twitch crates/ot-ui/src/ui/text.rs @e7d80d9
+//! Text layout, run splitting, caching, emoji, and word wrapping over a platform `Glyphs` backend.
+//! Each `(string, size, weight)` is rendered once into an alpha texture and kept; screens draw it
+//! tinted with `Gfx::alpha_tex`. Characters the primary font lacks are drawn with the platform's
+//! fallback font in runs joined on one baseline.
 
 use super::gfx::{Color, Gfx, Texture};
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_void, CString};
-
-#[repr(C)]
-struct SdlColor {
-    r: u8,
-    g: u8,
-    b: u8,
-    a: u8,
-}
-
-extern "C" {
-    fn TTF_Init() -> c_int;
-    fn TTF_OpenFont(file: *const c_char, ptsize: c_int) -> *mut c_void;
-    fn TTF_SetFontStyle(f: *mut c_void, style: c_int);
-    fn TTF_SizeUTF8(f: *mut c_void, text: *const c_char, w: *mut c_int, h: *mut c_int) -> c_int;
-    fn TTF_RenderUTF8_Blended(f: *mut c_void, text: *const c_char, fg: SdlColor) -> *mut c_void;
-    fn TTF_GlyphIsProvided(f: *mut c_void, ch: u16) -> c_int;
-    fn TTF_FontAscent(f: *mut c_void) -> c_int;
-    fn SDL_FreeSurface(s: *mut c_void);
-}
-
-const TTF_STYLE_BOLD: c_int = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Weight {
@@ -37,15 +14,24 @@ pub enum Weight {
     Bold,
 }
 
-/// The TV's fonts for what Inter lacks, the first that exists.
-const FALLBACKS: [&str; 3] = ["/usr/share/fonts/DroidSansFallback.ttf", "/usr/share/fonts/LG_Display_JP.ttf", "/usr/share/fonts/LG_Smart_UI_SC.ttf"];
+pub struct Bitmap {
+    pub alpha: Vec<u8>,
+    pub w: i32,
+    pub h: i32,
+    pub ascent: i32,
+}
+
+/// Text rasterization backend (SDL2_ttf on webOS, fontdue + Android Canvas on Android TV).
+pub trait Glyphs {
+    fn has(&mut self, c: char) -> bool;
+    fn width(&mut self, s: &str, px: i32, w: Weight, fallback: bool) -> f32;
+    /// One run as an alpha bitmap.
+    fn render(&mut self, s: &str, px: i32, w: Weight, fallback: bool) -> Option<Bitmap>;
+}
 
 pub struct Text {
-    path: CString,
-    fallback: Option<CString>,
-    /// (size, weight, fallback font)
-    fonts: HashMap<(i32, Weight, bool), *mut c_void>,
-    /// Whether Inter has a character (else the fallback draws it).
+    glyphs: Box<dyn Glyphs>,
+    /// Whether the primary font has a character (else the fallback draws it).
     has: HashMap<char, bool>,
     cache: HashMap<(i32, Weight), HashMap<String, (Texture, u64)>>,
     cache_len: usize,
@@ -57,13 +43,9 @@ pub struct Text {
 }
 
 impl Text {
-    pub fn new(font_path: &str) -> anyhow::Result<Text> {
-        anyhow::ensure!(unsafe { TTF_Init() } == 0, "TTF_Init failed");
-        let fallback = FALLBACKS.iter().find(|p| std::path::Path::new(p).exists()).and_then(|p| CString::new(*p).ok());
-        Ok(Text {
-            path: CString::new(font_path)?,
-            fallback,
-            fonts: HashMap::new(),
+    pub fn new(glyphs: Box<dyn Glyphs>) -> Text {
+        Text {
+            glyphs,
             has: HashMap::new(),
             cache: HashMap::new(),
             cache_len: 0,
@@ -71,45 +53,20 @@ impl Text {
             widths_len: 0,
             frame: 0,
             emoji: super::images::Images::new(1),
-        })
-    }
-
-    fn font_of(&mut self, px: i32, w: Weight, fb: bool) -> *mut c_void {
-        if let Some(&f) = self.fonts.get(&(px, w, fb)) {
-            return f;
         }
-        let path = if fb {
-            match &self.fallback {
-                Some(p) => p.clone(),
-                None => return std::ptr::null_mut(),
-            }
-        } else {
-            self.path.clone()
-        };
-        let f = unsafe {
-            let f = TTF_OpenFont(path.as_ptr(), px);
-            if !f.is_null() && w == Weight::Bold {
-                TTF_SetFontStyle(f, TTF_STYLE_BOLD);
-            }
-            f
-        };
-        self.fonts.insert((px, w, fb), f);
-        f
     }
 
     /// `s` in runs of (text, drawn with the fallback font).
     fn runs(&mut self, s: &str) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = Vec::new();
-        if self.fallback.is_none() || s.is_ascii() {
+        if s.is_ascii() {
             return vec![(s.to_string(), false)];
         }
-        let inter = self.font_of(16, Weight::Regular, false);
-        let fbf = self.font_of(16, Weight::Regular, true);
         for c in s.chars() {
-            let fb = if c == ' ' || (c as u32) > 0xFFFF || inter.is_null() || fbf.is_null() {
+            let fb = if c == ' ' {
                 false
             } else {
-                !*self.has.entry(c).or_insert_with(|| unsafe { TTF_GlyphIsProvided(inter, c as u16) != 0 || TTF_GlyphIsProvided(fbf, c as u16) == 0 })
+                !*self.has.entry(c).or_insert_with(|| self.glyphs.has(c))
             };
             match out.last_mut() {
                 // a space keeps the run it is in
@@ -118,16 +75,6 @@ impl Text {
             }
         }
         out
-    }
-
-    fn size_of(&mut self, s: &str, px: i32, w: Weight, fb: bool) -> f32 {
-        let f = self.font_of(px, w, fb);
-        let Ok(c) = CString::new(s) else { return 0.0 };
-        let (mut tw, mut th) = (0, 0);
-        if f.is_null() || unsafe { TTF_SizeUTF8(f, c.as_ptr(), &mut tw, &mut th) } != 0 {
-            return 0.0;
-        }
-        tw as f32
     }
 
     /// Width in layout units.
@@ -146,10 +93,10 @@ impl Text {
         if let Some(&width) = self.widths.get(&(px, w)).and_then(|m| m.get(s.as_ref())) {
             return width;
         }
-        let width = if self.fallback.is_none() || s.is_ascii() {
-            self.size_of(&s, px, w, false)
+        let width = if s.is_ascii() {
+            self.glyphs.width(&s, px, w, false)
         } else {
-            self.runs(&s).iter().map(|(r, fb)| self.size_of(r, px, w, *fb)).sum()
+            self.runs(&s).iter().map(|(r, fb)| self.glyphs.width(r, px, w, *fb)).sum()
         };
         if self.widths_len >= 2000 {
             self.widths.clear();
@@ -158,36 +105,6 @@ impl Text {
         self.widths.entry((px, w)).or_default().insert(s.into_owned(), width);
         self.widths_len += 1;
         width
-    }
-
-    /// One run as an alpha bitmap (w, h, ascent).
-    fn render(&mut self, s: &str, px: i32, w: Weight, fb: bool) -> Option<(Vec<u8>, i32, i32, i32)> {
-        let f = self.font_of(px, w, fb);
-        let c = CString::new(s).ok()?;
-        if f.is_null() || s.is_empty() {
-            return None;
-        }
-        unsafe {
-            let surf = TTF_RenderUTF8_Blended(f, c.as_ptr(), SdlColor { r: 255, g: 255, b: 255, a: 255 });
-            if surf.is_null() {
-                return None;
-            }
-            // SDL_Surface: flags, format*, w, h, pitch, pixels* (32-bit: offsets 0, 4, 8, 12, 16, 20).
-            let p = surf as *const u8;
-            let rd = |off: usize| *(p.add(off) as *const i32);
-            let (sw, sh, pitch) = (rd(8), rd(12), rd(16));
-            let pixels = *(p.add(4 + 4 * std::mem::size_of::<usize>()) as *const *const u8);
-            let mut a = vec![0u8; (sw * sh) as usize];
-            for y in 0..sh {
-                let row = pixels.add((y * pitch) as usize);
-                for x in 0..sw {
-                    // ARGB8888, little endian: B G R A in memory.
-                    a[(y * sw + x) as usize] = *row.add((x * 4 + 3) as usize);
-                }
-            }
-            SDL_FreeSurface(surf);
-            Some((a, sw, sh, TTF_FontAscent(f)))
-        }
     }
 
     /// Word-wrapped lines of at most `max_w`, at most `max_lines` (the last one cut with an ellipsis).
@@ -243,31 +160,31 @@ impl Text {
             entry.1 = self.frame;
             return Some(&entry.0);
         }
-        let parts: Vec<(Vec<u8>, i32, i32, i32)> = self.runs(&s).iter().filter_map(|(r, fb)| self.render(r, px, w, *fb)).collect();
+        let parts: Vec<Bitmap> = self.runs(&s).iter().filter_map(|(r, fb)| self.glyphs.render(r, px, w, *fb)).collect();
         if parts.is_empty() {
             return None;
         }
         // Joined on one baseline.
-        let asc = parts.iter().map(|p| p.3).max().unwrap_or(0);
-        let tw: i32 = parts.iter().map(|p| p.1).sum();
-        let th = parts.iter().map(|p| asc - p.3 + p.2).max().unwrap_or(0);
+        let asc = parts.iter().map(|p| p.ascent).max().unwrap_or(0);
+        let tw: i32 = parts.iter().map(|p| p.w).sum();
+        let th = parts.iter().map(|p| asc - p.ascent + p.h).max().unwrap_or(0);
         if tw <= 0 || th <= 0 {
             return None;
         }
         let mut a = vec![0u8; (tw * th) as usize];
         let mut x0 = 0;
-        for (px_a, pw, ph, pasc) in &parts {
-            let dy = asc - pasc;
-            for y in 0..*ph {
+        for b in &parts {
+            let dy = asc - b.ascent;
+            for y in 0..b.h {
                 let ty = y + dy;
                 if ty < 0 || ty >= th {
                     continue;
                 }
-                let src = &px_a[(y * pw) as usize..((y + 1) * pw) as usize];
+                let src = &b.alpha[(y * b.w) as usize..((y + 1) * b.w) as usize];
                 let d = (ty * tw + x0) as usize;
-                a[d..d + *pw as usize].copy_from_slice(src);
+                a[d..d + b.w as usize].copy_from_slice(src);
             }
-            x0 += pw;
+            x0 += b.w;
         }
         let tex = Texture::upload(&a, tw, th, true, 1.0);
         let key = s.into_owned();
@@ -348,6 +265,17 @@ impl Text {
             self.measure_plain(s, px, w)
         };
         self.draw(g, s, cx - tw / 2.0, y, px, w, c);
+    }
+
+    /// Discards all uploaded glyph and emoji textures without `glDeleteTextures` (after EGL context loss).
+    pub fn discard_gl(&mut self) {
+        for (_, mut m) in self.cache.drain() {
+            for (_, (tex, _)) in m.drain() {
+                tex.discard_without_delete();
+            }
+        }
+        self.cache_len = 0;
+        self.emoji.discard_gl();
     }
 
     /// Once per frame: forget strings not drawn for a while when the cache is big.

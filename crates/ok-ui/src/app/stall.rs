@@ -136,7 +136,7 @@ impl App {
         } else {
             let url = self.vod_url(player);
             let at = player.position;
-            player.play_url(&url, true, at);
+            player.play_url(&url, true, at, false);
         }
         true
     }

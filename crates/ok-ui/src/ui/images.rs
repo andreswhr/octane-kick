@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/ui/images.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/ui/images.rs @707dd4c, updated from @e7d80d9
 //! Pictures (stream thumbnails, box art, avatars, emotes): fetched, decoded and palette-sampled on worker
 //! threads, uploaded on the main thread a few per frame, kept by URL with smooth 200 ms fade-in.
 //! Animated GIF / WebP (7TV, BTTV, FFZ and Twitch's animated emotes) are decoded to at most MAX_FRAMES frames of at
@@ -298,6 +298,15 @@ impl Images {
     #[allow(dead_code)]
     pub fn forget(&mut self, url: &str) {
         self.slots.remove(url);
+    }
+
+    /// Discards all uploaded textures without `glDeleteTextures` (after EGL context loss).
+    pub fn discard_gl(&mut self) {
+        for (_, s) in self.slots.drain() {
+            if let Slot::Ready(r) = s {
+                r.tex.discard_without_delete();
+            }
+        }
     }
 }
 

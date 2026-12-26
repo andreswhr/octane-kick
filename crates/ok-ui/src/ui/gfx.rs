@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/ui/gfx.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/ui/gfx.rs @707dd4c, updated from @e7d80d9
 //! The renderer, ported from Stremio Origin (`src/ui/gfx.c`, GPL-3.0): every screen draws itself
 //! each frame in a 1920x1080 layout space. Quads go into one vertex stream and are flushed when
 //! the shader, texture or clip changes.
@@ -263,6 +263,11 @@ impl Target {
             }
             Some(Target { fbo, tex, w, h })
         }
+    }
+
+    pub fn discard_without_delete(mut self) {
+        self.fbo = 0;
+        self.tex = 0;
     }
 }
 
@@ -979,11 +984,48 @@ impl Texture {
         }
         Texture { id, w, h, density }
     }
+
+    pub fn discard_without_delete(mut self) {
+        self.id = 0;
+    }
 }
 
 impl Drop for Texture {
     fn drop(&mut self) {
-        unsafe { glDeleteTextures(1, &self.id) };
+        if self.id != 0 {
+            unsafe { glDeleteTextures(1, &self.id) };
+        }
+    }
+}
+
+impl Gfx {
+    pub fn resize(&mut self, surf_w: i32, surf_h: i32) {
+        self.surf_w = surf_w.max(1);
+        self.surf_h = surf_h.max(1);
+        self.scale = (self.surf_w as f32 / W).min(self.surf_h as f32 / H);
+    }
+
+    pub fn discard_gl_in_place(&mut self) {
+        self.vbo = 0;
+        for pr in &mut self.progs {
+            pr.prog = 0;
+        }
+        if let Some(t) = self.radial.take() {
+            t.discard_without_delete();
+        }
+        if let Some(t) = self.vignette_home.take() {
+            t.discard_without_delete();
+        }
+        if let Some(t) = self.vignette_detail.take() {
+            t.discard_without_delete();
+        }
+        for (_, t) in self.shadows.drain() {
+            t.discard_without_delete();
+        }
+    }
+
+    pub fn discard_without_delete(mut self) {
+        self.discard_gl_in_place();
     }
 }
 

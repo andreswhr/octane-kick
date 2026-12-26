@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/app/update.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/app/update.rs @707dd4c, updated from @e7d80d9
 //! Updates (no bolli counterpart: Twitch's TV app is updated by the TV's store). Settings › Updates looks for the
 //! newest release's manifest (ok_core::update) and, when the Homebrew Channel's service answers, installs it
 //! through that service after asking; the TV's installer closes the app as it installs, so the confirm box says it
@@ -6,14 +6,11 @@
 //! line about Ko-fi.
 
 use super::*;
-use crate::luna::Luna;
 use ok_core::update::{self as upd, Release, State};
 
-const APP_ID: &str = "io.github.andreswhr.octane.kick";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// This version's notes, from the CHANGELOG built in.
 const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
-const HB: &str = "luna://org.webosbrew.hbchannel.service/";
 pub(super) const KOFI: &str = "https://ko-fi.com/andreswhr";
 
 #[derive(Default)]
@@ -32,6 +29,8 @@ pub(super) struct Upd {
     day: u64,
     /// The Homebrew Channel's service answered (None: not asked yet, or no answer yet).
     hb: Option<bool>,
+    want_check: bool,
+    want_install: Option<Release>,
     pub(super) installing: bool,
     pub(super) progress: Option<f32>,
     /// What's new: the points, the first one in view, and the screen it covers.
@@ -110,7 +109,7 @@ impl App {
         }
     }
 
-    /// Asks for the newest manifest and whether the Homebrew Channel's service is there to install it.
+    /// Asks for the newest manifest and whether the platform's installer is there to install it.
     pub(super) fn check_update(&mut self, catalog: &Catalog) {
         if self.upd.checking || self.upd.installing {
             return;
@@ -118,11 +117,11 @@ impl App {
         self.upd.checking = true;
         self.upd.error = false;
         catalog.ask(Ask::Update(self.upd.manifest_url.clone()));
-        if self.upd.hb != Some(true) {
+        if !self.caps.self_update {
+            self.upd.hb = Some(false);
+        } else if self.upd.hb != Some(true) {
             self.upd.hb = None;
-            if Luna::helper_call(&format!("{HB}getConfiguration"), "{}", crate::player::TAG_HB, false).is_err() {
-                self.upd.hb = Some(false);
-            }
+            self.upd.want_check = true;
         }
     }
 
@@ -150,38 +149,42 @@ impl App {
         }
     }
 
-    /// The Homebrew Channel's replies (its configuration, an install's steps), as the player hands them on.
-    pub(super) fn update_tick(&mut self, player: &mut Player) {
-        for (tag, payload) in std::mem::take(&mut player.hb_replies) {
-            let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
-            if tag == crate::player::TAG_LOCALE {
-                if let Some(loc) = v["settings"]["localeInfo"]["locales"]["UI"].as_str() {
-                    crate::log(&format!("locale: {loc}"));
-                    self.sys_lang = i18n::from_locale(loc);
-                    self.apply_lang();
-                }
-                continue;
-            }
-            let ok = v["returnValue"].as_bool() == Some(true);
-            if tag == crate::player::TAG_HB {
+    /// System locale reported by the platform.
+    pub fn on_locale(&mut self, loc: &str) {
+        crate::log(&format!("locale: {loc}"));
+        self.sys_lang = i18n::from_locale(loc);
+        self.apply_lang();
+    }
+
+    /// Installer events reported by the platform (Homebrew Channel on webOS).
+    pub fn on_installer(&mut self, ev: Installer) {
+        match ev {
+            Installer::Available(ok) => {
                 self.upd.hb = Some(ok);
-                if !ok {
-                    crate::log(&format!("update: no Homebrew Channel: {}", v["errorText"].as_str().unwrap_or("")));
+            }
+            Installer::Progress { text, share } => {
+                if !self.upd.installing {
+                    return;
                 }
-                continue;
+                if let Some(p) = share {
+                    self.upd.progress = Some(p.clamp(0.0, 1.0));
+                }
+                self.prompt.lines = vec![(text, false)];
             }
-            if !self.upd.installing {
-                continue;
+            Installer::Done => {
+                if !self.upd.installing {
+                    return;
+                }
+                self.upd.installing = false;
+                self.upd.progress = Some(1.0);
+                self.prompt.lines = vec![(tr("Installed. Open Octane for Kick again from your TV's apps.").into(), false)];
             }
-            crate::log(&format!("update: {}", payload.chars().take(200).collect::<String>()));
-            if !ok {
+            Installer::Failed(why) => {
+                if !self.upd.installing {
+                    return;
+                }
                 self.upd.installing = false;
                 self.upd.progress = None;
-                let why = match v["errorText"].as_str() {
-                    Some(e) if e.starts_with("Invalid file checksum") => tr("The download did not match the release's checksum.").to_string(),
-                    Some(e) if !e.is_empty() => e.chars().take(120).collect(),
-                    _ => tr("The Homebrew Channel did not install it.").into(),
-                };
                 self.prompt = Prompt {
                     title: tr("Update failed").into(),
                     lines: vec![(why, false), (tr("Nothing was changed; the version you have keeps working.").into(), false)],
@@ -189,18 +192,34 @@ impl App {
                     focus: 0,
                     no_art: true,
                 };
-            } else if v["finished"].as_bool() == Some(true) {
-                // (the installer closes the app before this, as a rule)
-                self.upd.installing = false;
-                self.upd.progress = Some(1.0);
-                self.prompt.lines = vec![(tr("Installed. Open Octane for Kick again from your TV's apps.").into(), false)];
-            } else if let Some(s) = v["statusText"].as_str() {
-                if let Some(p) = v["progress"].as_f64() {
-                    self.upd.progress = Some((p as f32 / 100.0).clamp(0.0, 1.0));
-                } else if s.starts_with("Verifying") || s.starts_with("Installing") {
-                    self.upd.progress = Some(1.0);
+            }
+        }
+    }
+
+    /// Flushes queued installer requests to the platform.
+    pub(super) fn update_tick(&mut self, p: &mut dyn Platform) {
+        if std::mem::take(&mut self.upd.want_check) {
+            p.check_installer();
+        }
+        if let Some(rel) = self.upd.want_install.take() {
+            crate::log(&format!("update: installing {}", rel.version));
+            match p.install(&rel) {
+                Ok(()) => {
+                    self.upd.installing = true;
+                    self.upd.progress = Some(0.0);
+                    self.enter_prompt(Prompt {
+                        title: trf("Updating to version {0}", &[&rel.version]),
+                        lines: vec![(tr("Starting…").into(), false)],
+                        buttons: Vec::new(),
+                        focus: 0,
+                        no_art: true,
+                    });
                 }
-                self.prompt.lines = vec![(s.to_string(), false)];
+                Err(e) => {
+                    crate::log(&format!("update: install call: {e}"));
+                    self.show_prompt(tr("Update failed"), tr("The Homebrew Channel could not be reached."), vec![(tr("OK").into(), Act::ToSettings)]);
+                    self.prompt.no_art = true;
+                }
             }
         }
     }
@@ -234,26 +253,7 @@ impl App {
         self.close_pip(player, None);
         player.stop();
         let _ = self.prefs.save(&self.data_dir);
-        let p = serde_json::json!({ "id": APP_ID, "ipkUrl": rel.ipk_url, "ipkHash": rel.sha256, "subscribe": true }).to_string();
-        crate::log(&format!("update: installing {}", rel.version));
-        match Luna::helper_call(&format!("{HB}install"), &p, crate::player::TAG_UPDATE, true) {
-            Ok(()) => {
-                self.upd.installing = true;
-                self.upd.progress = Some(0.0);
-                self.enter_prompt(Prompt {
-                    title: trf("Updating to version {0}", &[&rel.version]),
-                    lines: vec![(tr("Starting…").into(), false)],
-                    buttons: Vec::new(),
-                    focus: 0,
-                    no_art: true,
-                });
-            }
-            Err(e) => {
-                crate::log(&format!("update: install call: {e}"));
-                self.show_prompt(tr("Update failed"), tr("The Homebrew Channel could not be reached."), vec![(tr("OK").into(), Act::ToSettings)]);
-                self.prompt.no_art = true;
-            }
-        }
+        self.upd.want_install = Some(rel);
     }
 
     pub(super) fn update_text(&self) -> (&'static str, String, String) {
@@ -261,9 +261,13 @@ impl App {
         let (value, line) = if u.checking {
             (tr("Checking…").to_string(), tr("Looking for a newer version on GitHub.").to_string())
         } else if let Some(rel) = &u.latest {
-            let line = match u.hb {
-                Some(true) => trf("Version {0} is out. OK installs it through the Homebrew Channel; it asks first.", &[&rel.version]),
-                _ => trf("Version {0} is out: install it from the Homebrew Channel or the GitHub Releases page.", &[&rel.version]),
+            let line = if !self.caps.self_update {
+                trf("Version {0} is out: install it from the GitHub Releases page.", &[&rel.version])
+            } else {
+                match u.hb {
+                    Some(true) => trf("Version {0} is out. OK installs it through the Homebrew Channel; it asks first.", &[&rel.version]),
+                    _ => trf("Version {0} is out: install it from the Homebrew Channel or the GitHub Releases page.", &[&rel.version]),
+                }
             };
             (trf("{0} available", &[&rel.version]), line)
         } else if u.error {

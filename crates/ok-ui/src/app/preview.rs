@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/app/preview.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/app/preview.rs @707dd4c, updated from @e7d80d9
 //! The channel page's preview box (bolli channel/preview.ts, keep-preview.ts): a live channel plays its stream in the
 //! box, an offline one its newest video, both with sound; the app's one video lies under the page and the box is cut
 //! clear over it once the picture moves. Watch Live / Watch Latest Video hands the same playback to the full-screen
@@ -170,7 +170,7 @@ impl App {
         } else {
             self.vod_q.first().map(|q| q.2.clone()).unwrap_or_else(|| url.to_string())
         };
-        player.play_url(&url, hls, at);
+        player.play_url(&url, hls, at, false);
         true
     }
 
@@ -190,12 +190,12 @@ impl App {
     }
 
     /// The box's video under the page (or out of sight under the shrunk header: its sound goes on).
-    pub(super) fn place_preview(&self) -> bool {
+    pub(super) fn place_preview(&self, p: &mut dyn Platform) -> bool {
         if !matches!(self.screen, Screen::Channel | Screen::Favorites) || self.preview.as_ref().is_none_or(|p| !p.started) {
             return false;
         }
         let (x, y, w, h) = self.preview_rect().unwrap_or(PV_BOX);
-        crate::plane::set(x as i32, y as i32, w as i32, h as i32);
+        p.place_video(x as i32, y as i32, w as i32, h as i32);
         true
     }
 

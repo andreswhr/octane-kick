@@ -46,6 +46,7 @@ pub fn set(x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
+#[allow(dead_code)]
 pub fn full() {
     set(0, 0, 1920, 1080);
 }

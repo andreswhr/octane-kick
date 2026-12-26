@@ -1,4 +1,4 @@
-// Copied from octane-twitch crates/ot-app/src/ui/icons.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/ui/icons.rs @707dd4c, updated from @e7d80d9
 //! White-on-transparent icon atlas (`icons.png`, 512x192, 8x3 grid of 64x64 cells), tinted on draw.
 
 use crate::ui::gfx::{Color, Gfx, Texture};
@@ -39,6 +39,12 @@ pub struct Icons {
 }
 
 impl Icons {
+    pub fn discard_gl(&mut self) {
+        if let Some(t) = self.tex.take() {
+            t.discard_without_delete();
+        }
+    }
+
     /// Draws `icon` inside the square `(x, y, size, size)`, multiplied by `tint`.
     pub fn draw(&mut self, g: &mut Gfx, icon: Icon, x: f32, y: f32, size: f32, tint: Color) {
         let tex = self.tex.get_or_insert_with(|| {

@@ -1,11 +1,11 @@
-// Copied from octane-twitch crates/ot-app/src/app/tick.rs @707dd4c
+// Copied from octane-twitch crates/ot-app/src/app/tick.rs @707dd4c, updated from @e7d80d9
 //! The app's frame, one job per step: motion, starting what was asked to play, the chat and watch time beside the
 //! player, the player's own state, sign-in and search suggestions, fresh Favorites and History, scrolling.
 
 use super::*;
 
 impl App {
-    pub fn tick(&mut self, player: &mut Player, catalog: &Catalog, dt: f32) {
+    pub fn tick(&mut self, player: &mut Player, catalog: &Catalog, p: &mut dyn Platform, dt: f32) {
         self.tick_motion(dt);
         self.hold_tick();
         self.rest_tick(catalog);
@@ -14,7 +14,7 @@ impl App {
         self.tick_start(player, catalog);
         self.tick_preview(player, catalog);
         self.tick_retry(catalog);
-        self.tick_chat_watch(player);
+        self.tick_chat_watch(player, p);
         if self.screen == Screen::Player || self.pip.is_some() {
             self.tick_player(player, catalog);
         }
@@ -28,7 +28,7 @@ impl App {
         self.tick_signin(catalog);
         self.tick_refresh(catalog);
         self.tick_scroll(dt);
-        self.update_tick(player);
+        self.update_tick(p);
     }
 
     /// True while on the player screen and no keyboard/modal expects pointer input.
@@ -120,8 +120,8 @@ impl App {
         } else {
             url
         };
-        player.play_url(&url, hls, at);
-        player.growing = !self.vod_dvr.is_empty() && url == self.vod_dvr;
+        let growing = !self.vod_dvr.is_empty() && url == self.vod_dvr;
+        player.play_url(&url, hls, at, growing);
         if std::mem::take(&mut self.renew_paused) {
             player.pause();
         }
@@ -129,7 +129,7 @@ impl App {
 
     /// Watch time and points for the live stream playing, and the chat beside the player: live, or a past
     /// broadcast's replayed with it.
-    fn tick_chat_watch(&mut self, player: &Player) {
+    fn tick_chat_watch(&mut self, player: &Player, p: &mut dyn Platform) {
         let account = self.account.clone().zip(self.auth_token.clone());
         // (the player's own pages over it keep its chat and watch time: options, a QR page, Not interested, the chat's
         // settings opened from it)
@@ -148,7 +148,7 @@ impl App {
                 c.set_position(self.seek.pending.unwrap_or(player.position), player.phase == Phase::Playing && !player.paused);
                 c.tick();
             }
-            self.place_video();
+            self.place_video(p);
             return;
         }
         match live_login.filter(|_| self.chat_on) {
@@ -165,14 +165,14 @@ impl App {
                         }
                     }
                 }
-                self.place_video();
+                self.place_video(p);
             }
             None => {
                 self.chat = None;
                 if self.pip.is_some() {
-                    self.place_video();
-                } else if !self.place_preview() {
-                    crate::plane::full();
+                    self.place_video(p);
+                } else if !self.place_preview(p) {
+                    p.place_video(0, 0, 1920, 1080);
                 }
             }
         }
