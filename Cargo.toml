@@ -1,11 +1,11 @@
 # Copied from octane-twitch Cargo.toml @707dd4c
 [workspace]
 resolver = "2"
-members = ["crates/ok-core", "crates/okctl", "crates/ok-app"]
+members = ["crates/ok-core", "crates/okctl", "crates/ok-ui", "crates/ok-webos", "crates/ok-android"]
 default-members = ["crates/ok-core", "crates/okctl"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/andreswhr/octane-kick"

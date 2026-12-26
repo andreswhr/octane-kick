@@ -7,17 +7,17 @@
 <p align="center">
   <a href="https://github.com/andreswhr/octane-kick/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/andreswhr/octane-kick?color=22C55E"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
-  <img alt="Platform: LG webOS" src="https://img.shields.io/badge/platform-LG%20webOS-555555">
+  <img alt="Platform: LG webOS · Android TV" src="https://img.shields.io/badge/platform-LG%20webOS%20%7C%20Android%20TV-555555">
   <img alt="Made with Rust" src="https://img.shields.io/badge/made%20with-Rust-B7410E?logo=rust&logoColor=white">
 </p>
 
-Native Kick client for LG webOS TVs, written in Rust with SDL2 and OpenGL ES 2.0 (no browser or WebView). Part of
-the Octane family of players, alongside [Octane for Twitch](https://github.com/andreswhr/octane-twitch): the same
-interface, ported to Kick.
+Native Kick client for LG webOS and Android TV / Google TV, written in Rust with OpenGL ES 2.0 (no browser or
+WebView). Part of the Octane family of players, alongside [Octane for Twitch](https://github.com/andreswhr/octane-twitch):
+the same interface, ported to Kick.
 
-> Unofficial project. Not affiliated with, endorsed by, or sponsored by Kick or LG.
+> Unofficial project. Not affiliated with, endorsed by, or sponsored by Kick, LG, or Google.
 
-**Latest release: [v0.2.0](https://github.com/andreswhr/octane-kick/releases/tag/v0.2.0)** · [All releases](https://github.com/andreswhr/octane-kick/releases) · [Changelog](CHANGELOG.md)
+**Latest release: [v0.3.0](https://github.com/andreswhr/octane-kick/releases/tag/v0.3.0)** · [All releases](https://github.com/andreswhr/octane-kick/releases) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -60,6 +60,8 @@ interface, ported to Kick.
 
 ## Install
 
+This section is for LG webOS; for Android TV, see [Android TV / Google TV](#android-tv--google-tv).
+
 ### From the Homebrew Channel (recommended)
 
 On a TV with the [webOS Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel):
@@ -75,19 +77,65 @@ Updates then show up in the Homebrew Channel, and in the app's **Settings › Up
 
 ### From the `.ipk`
 
-1. Download `io.github.andreswhr.octane.kick_0.2.0_arm.ipk` from the
-   [v0.2.0 release](https://github.com/andreswhr/octane-kick/releases/tag/v0.2.0).
+1. Download `io.github.andreswhr.octane.kick_0.3.0_arm.ipk` from the
+   [v0.3.0 release](https://github.com/andreswhr/octane-kick/releases/tag/v0.3.0).
 2. Install it with one of these:
    - **webOS Homebrew Channel** or **webOS Dev Manager**: install the `.ipk` directly on a rooted or Developer Mode TV.
    - **LG webOS CLI** (`ares-*`, TV in Developer Mode): register the TV once with `ares-setup-device`, check it with
      `ares-device --device-list`, then:
      ```sh
-     ares-install --device <your-tv> io.github.andreswhr.octane.kick_0.2.0_arm.ipk
+     ares-install --device <your-tv> io.github.andreswhr.octane.kick_0.3.0_arm.ipk
      ```
 3. Open **Octane for Kick** from the TV's launcher.
 
 To update, open **Settings › Updates** (Homebrew Channel TVs): it finds the newest release and installs it after
 asking. Otherwise, install the new `.ipk` over the old one.
+
+## Android TV / Google TV
+
+The same client and interface for Android TV and Google TV. Video is decoded in hardware by Media3/ExoPlayer, playing
+Kick's HLS streams directly (no local proxy, HTTPS only).
+
+### Requirements
+
+- Android 6.0 (API 23) or later.
+- A device that runs 32-bit `armeabi-v7a` apps, which is what the released APK is built for. For a 64-bit-only system,
+  [build it](#building-for-android-tv) with `ABI=arm64-v8a` (not tested).
+- Tested on one device only: a Xiaomi TV box (`MiTV-AFMU0`, Android 14). Reports from others are very welcome.
+
+### Installing
+
+Download `io.github.andreswhr.octane.kick_0.3.0_armeabi-v7a.apk` from the
+[v0.3.0 release](https://github.com/andreswhr/octane-kick/releases/tag/v0.3.0), then either:
+
+- copy it to the device, allow installing from unknown sources for the app that opens it, and open the file, or
+- with USB or network debugging enabled on the device:
+  ```sh
+  adb install -r io.github.andreswhr.octane.kick_0.3.0_armeabi-v7a.apk
+  ```
+
+### Differences from the webOS app
+
+- No self-update: **Settings › Updates** tells you about a new release, and you install its APK yourself.
+- D-pad remote input only (no Magic Remote pointer).
+
+### Building for Android TV
+
+Needs JDK 17+, Gradle 9, `cargo-ndk`, the Rust target, and the Android SDK and NDK in `$ANDROID_HOME`
+(`~/Android/Sdk` by default):
+
+```sh
+rustup target add armv7-linux-androideabi   # aarch64-linux-android for ABI=arm64-v8a
+sh android/build.sh                         # debug APK
+# Signed release APK:
+OCTANE_KEYSTORE=/path/to/release.jks OCTANE_KEYSTORE_PASS=... OCTANE_KEY_ALIAS=... OCTANE_KEY_PASS=... RELEASE=1 sh android/build.sh
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk` or `release/app-release.apk`. Official
+releases are built and signed automatically in GitHub Actions (`.github/workflows/android-release.yml`) using
+repository secrets; the release keystore is not in the repository. To distribute your own build, sign it manually with
+your own key as shown above (without `OCTANE_KEYSTORE` the release APK is unsigned). Android does not install a build
+over one signed with a different key, so uninstall the released app first.
 
 ## Setup
 
@@ -149,7 +197,10 @@ never logged.
 ```text
 crates/ok-core    Kick web API, HLS, chat (Centrifugo websocket and REST), favorites, settings   (PC and TV)
 crates/okctl      CLI utility for probing channels, streams, chat and replay                    (PC and TV)
-crates/ok-app     webOS app: SDL2 + GLES2 UI, exported video window, Luna Service playback      (TV)
+crates/ok-ui      Shared GLES2 UI, screens, chat, catalog worker and playback state machine
+crates/ok-webos   webOS app: SDL2 + GLES2 window, exported video plane, Luna Service playback   (webOS)
+crates/ok-android Android TV native library: JNI, EGL/GLES2 Shell, ExoPlayer bridge             (Android TV)
+android/          Gradle project of the Android app: activity, ExoPlayer, resources, build.sh   (Android TV)
 tools/            build-tv.sh, mkipk.py, gen-stubs.py, zigcc.py, tv/deploy.sh, helper scripts
 art/              the Octane for Kick logo and icons
 ci/               stub symbol lists and expected DT_NEEDED entries
@@ -173,7 +224,7 @@ Useful launch parameters:
 - `{"tab":"favorites"}` — open a top-level tab directly
 - `{"mute":true}` — mute the app's own media pipeline
 - `{"keys":"down,right,ok"}` — replay remote key presses in sequence (requires a test build:
-  `OK_FEATURES=ok-app/test-hooks`)
+  `OK_FEATURES=ok-webos/test-hooks`)
 
 Runtime status and logs are written on the TV to `/tmp/octane-kick/status.json` and `/tmp/octane-kick/app.log`.
 
@@ -194,4 +245,7 @@ Credits and references:
 - [bolli-twitch](https://github.com/aktiwers/bolli-twitch) — flows, screens and UI strings, through Octane for Twitch (GPL-3.0)
 - [Stremio Origin](https://github.com/stremio-origin/webos) — visual style and native GLES2 UI renderer reference (GPL-3.0)
 - [Twemoji](https://github.com/jdecked/twemoji) — emoji graphics shown in chat (CC-BY 4.0)
-- [Inter](https://github.com/rsms/inter) — bundled UI font (SIL Open Font License 1.1, [crates/ok-app/pkg/LICENSE-Inter.txt](crates/ok-app/pkg/LICENSE-Inter.txt))
+- [Inter](https://github.com/rsms/inter) — bundled UI font (SIL Open Font License 1.1, [crates/ok-webos/pkg/LICENSE-Inter.txt](crates/ok-webos/pkg/LICENSE-Inter.txt))
+- [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media) — Android TV hardware HLS playback (Apache-2.0)
+- [fontdue](https://github.com/mooman219/fontdue) — Rust font rasterizer used on Android TV (MIT / Apache-2.0 / Zlib)
+- [jni-rs](https://github.com/jni-rs/jni-rs) — Rust JNI bindings for Android TV (MIT / Apache-2.0)

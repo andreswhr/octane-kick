@@ -19,9 +19,9 @@ body:
   - type: input
     id: webos
     attributes:
-      label: webOS version
-      description: In the TV's settings, under About This TV or TV Information.
-      placeholder: "10.3.0"
+      label: System version (webOS or Android TV)
+      description: In the TV's settings, under About This TV, TV Information, or System › About.
+      placeholder: "webOS 10.3.0 / Android TV 14"
     validations:
       required: true
   - type: input
@@ -29,7 +29,7 @@ body:
     attributes:
       label: Octane for Kick version
       description: Shown at the bottom of Settings.
-      placeholder: "0.2.0"
+      placeholder: "0.3.0"
   - type: dropdown
     id: mode
     attributes:
@@ -37,12 +37,14 @@ body:
       options:
         - Rooted TV (Homebrew Channel)
         - Developer Mode
+        - Android TV (APK)
         - Not sure
   - type: textarea
     id: log
     attributes:
       label: Log
       description: >-
-        If you can reach the TV over SSH, the end of /tmp/octane-kick/app.log. Signed stream addresses are never
-        logged, but it does contain the channels you opened: remove them if you prefer.
+        On webOS, the end of /tmp/octane-kick/app.log (or /debug/log from the -debug build). On Android TV, the output
+        of `adb logcat -d -s Octane`. Signed stream addresses are never logged, but it does contain the channels you
+        opened: remove them if you prefer.
       render: text

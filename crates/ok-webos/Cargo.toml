@@ -1,0 +1,27 @@
+# Copied from octane-twitch crates/ot-webos/Cargo.toml @e7d80d9
+[package]
+name = "ok-webos"
+description = "The webOS app: SDL2/GLES2 window, exported video plane, Luna Service media and Homebrew Channel updates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "octane-kick"
+path = "src/main.rs"
+
+[features]
+# Test hook: the {"say":"<line>"} launch parameter posts a chat line with the signed-in account.
+say-hook = ["ok-ui/say-hook"]
+# Test hooks: scripted remote keys, catalog fault injection, fake stalls, and one-run overrides.
+test-hooks = ["ok-ui/test-hooks"]
+# Debug build: verbose scrubbed com.webos.media event logging and read-only /debug/log + /debug/status on 127.0.0.1.
+debug-log = ["ok-ui/debug-log"]
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+ok-core = { path = "../ok-core" }
+ok-ui = { path = "../ok-ui" }

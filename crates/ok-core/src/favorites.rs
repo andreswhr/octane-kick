@@ -418,7 +418,7 @@ pub struct FavoriteStream {
 }
 
 impl FavoriteStream {
-    /// Converts to the simpler [`LiveStream`] used elsewhere in `ok-core` / `ok-app`.
+    /// Converts to the simpler [`LiveStream`] used elsewhere in `ok-core` / `ok-ui`.
     pub fn to_live_stream(&self) -> LiveStream {
         LiveStream {
             login: self.channel.login.clone(),
