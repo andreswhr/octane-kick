@@ -1,8 +1,14 @@
 # Changelog
 
-Each release's ipk is attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
+Each release's webOS `.ipk` and Android TV `.apk` are attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+
+## [0.3.0]
+
+- Android TV / Google TV support: the same native interface and Kick playback, using Media3/ExoPlayer for hardware video decoding (Android 6.0 / API 23+, armeabi-v7a APK).
+- Fixed the player overlay's vertical focus order so Up and Down move top-to-bottom: Go Back, channel avatar and action buttons, then the playback bar.
+- Settings › Updates now shows a notice without an install button on Android TV, where updates are installed from GitHub Releases.
 
 ## [0.2.0]
 

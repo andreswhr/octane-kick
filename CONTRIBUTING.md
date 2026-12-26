@@ -48,6 +48,12 @@ curl -s http://127.0.0.1:8089/debug/log
 (If port 8089 is busy, it takes the next free one up to 8098.) Reinstall the normal `.ipk` when you are done
 troubleshooting.
 
+**Android TV / Google TV (`adb`):**
+
+```sh
+adb logcat -d -s Octane
+```
+
 ## Proposing a feature
 
 Open an issue first and describe what you would like and why. Octane for Kick shares its interface with
@@ -87,8 +93,8 @@ The README lists more launch parameters. CI runs the core tests and builds the `
 
 ### Code guidelines
 
-- **Logic that does not need the TV goes in `ok-core`**, with a test. `ok-app` cannot run its tests on a PC, so
-  parsing, decisions and state machines belong in the core.
+- **Logic that does not need the TV goes in `ok-core`**, with a test. `ok-webos` and `ok-android` cannot run UI tests
+  on a PC, so parsing, decisions and state machines belong in the core.
 - **Code, comments, commit messages and interface texts are in English.**
 - **Interface texts** stay the same as in Octane for Twitch where the screen is the same, rather than new wording.
 - **Keep it simple**: no new dependency for a few lines of code, and no new library on the TV

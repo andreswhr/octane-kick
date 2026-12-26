@@ -3,7 +3,7 @@
     {
       "id": "io.github.andreswhr.octane.kick",
       "title": "Octane for Kick",
-      "iconUri": "https://raw.githubusercontent.com/andreswhr/octane-kick/main/crates/ok-app/pkg/largeIcon.png",
+      "iconUri": "https://raw.githubusercontent.com/andreswhr/octane-kick/main/crates/ok-webos/pkg/largeIcon.png",
       "manifestUrl": "https://github.com/andreswhr/octane-kick/releases/latest/download/io.github.andreswhr.octane.kick.manifest.json",
       "fullDescriptionUrl": "docs/homebrew-description.html",
       "shortDescription": "Native Kick client for LG webOS TVs"
