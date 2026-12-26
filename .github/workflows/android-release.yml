@@ -19,7 +19,8 @@ jobs:
         with:
           targets: armv7-linux-androideabi
 
-      - uses: taiki-e/install-action@cargo-ndk
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk
 
       - uses: actions/setup-java@v4
         with:
